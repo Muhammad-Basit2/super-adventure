@@ -19,7 +19,8 @@ export class GameScene extends Phaser.Scene {
     this.isCustomLevel = !!custom;
     this.customLevelConfig = custom;
     this.levelNumber = data.levelNumber || (this.isCustomLevel ? 'CUSTOM' : 1);
-    this.levelConfig = custom || LEVEL_DEFINITIONS[this.levelNumber] || LEVEL_DEFINITIONS[1];
+    this.levelConfig = this.isCustomLevel ? { ...custom } : (LEVEL_DEFINITIONS[this.levelNumber] || LEVEL_DEFINITIONS[1]);
+    this.sanitizeLevelConfig(this.levelConfig);
     this.lives = data.lives !== undefined ? data.lives : 3;
     this.score = data.score !== undefined ? data.score : 0;
     this.coins = data.coins !== undefined ? data.coins : 0;
@@ -28,7 +29,54 @@ export class GameScene extends Phaser.Scene {
     this.isLevelTransitioning = false;
   }
 
+  // Guarantees every field GameScene depends on exists (custom/editor levels can be incomplete)
+  sanitizeLevelConfig(cfg) {
+    const fallback = LEVEL_DEFINITIONS[1];
+    const num = (v, d) => (Number.isFinite(v) ? v : d);
+    cfg.levelWidth = num(cfg.levelWidth, 3200);
+    cfg.levelHeight = num(cfg.levelHeight, 900);
+    cfg.tilePrefix = cfg.tilePrefix || fallback.tilePrefix;
+    cfg.bgKey = cfg.bgKey || fallback.bgKey;
+    cfg.theme = cfg.theme || fallback.theme;
+    cfg.playerColor = cfg.playerColor || fallback.playerColor;
+    cfg.title = cfg.title || 'Custom Level';
+    if (!cfg.spawn || !Number.isFinite(cfg.spawn.x) || !Number.isFinite(cfg.spawn.y)) {
+      cfg.spawn = { x: 120, y: 700 };
+    }
+    if (!cfg.exit || !Number.isFinite(cfg.exit.x) || !Number.isFinite(cfg.exit.y)) {
+      cfg.exit = { x: cfg.levelWidth - 200, y: 700 };
+    }
+    if (!cfg.checkpoint || !Number.isFinite(cfg.checkpoint.x) || !Number.isFinite(cfg.checkpoint.y)) {
+      cfg.checkpoint = null;
+    }
+    ['platforms', 'spikes', 'enemies', 'collectibles', 'specialPlatforms', 'movingPlatforms'].forEach(k => {
+      if (!Array.isArray(cfg[k])) cfg[k] = [];
+    });
+    if (!Array.isArray(cfg.platforms) || cfg.platforms.length === 0) {
+      cfg.platforms = [{ x: 0, y: 768, w: cfg.levelWidth, h: 132 }];
+    }
+    cfg.platforms.forEach(p => {
+      p.x = num(p.x, 0);
+      p.y = num(p.y, 768);
+      p.w = num(p.w, 128);
+      p.h = num(p.h, 48);
+    });
+    if (cfg.hasBoss && (!cfg.bossSpawn || !Number.isFinite(cfg.bossSpawn.x))) {
+      cfg.bossSpawn = { x: cfg.levelWidth - 200, y: 680 };
+    }
+  }
+
   create() {
+    try {
+      this.createGameWorld();
+    } catch (err) {
+      console.error('GameScene.create failed:', err);
+      this.showCrashOverlay(err);
+      return;
+    }
+  }
+
+  createGameWorld() {
     const config = this.levelConfig;
     this.physics.world.setBounds(0, 0, config.levelWidth, config.levelHeight);
     this.isLevelTransitioning = false;
@@ -54,6 +102,26 @@ export class GameScene extends Phaser.Scene {
     this.updateHUD();
 
     this.cameras.main.fadeIn(400, 0, 0, 0);
+  }
+
+  showCrashOverlay(err) {
+    // Last-resort visual so a broken level never leaves a blank black screen
+    const { width, height } = this.scale;
+    this.physics.world.clear();
+    this.add.rectangle(width / 2, height / 2, width, height, 0x0c0f17).setScrollFactor(0).setDepth(9999);
+    this.add.text(width / 2, height / 2 - 40, '⚠ LEVEL FAILED TO LOAD', {
+      fontFamily: 'Segoe UI, sans-serif', fontSize: '30px', fontStyle: 'bold', color: '#ff4d6d'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(9999);
+    this.add.text(width / 2, height / 2 + 10, String((err && err.message) || err), {
+      fontFamily: 'Segoe UI, sans-serif', fontSize: '16px', color: '#a0aec0',
+      wordWrap: { width: width - 200 }, align: 'center'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(9999);
+    this.add.text(width / 2, height - 50, 'Press ENTER to return to menu', {
+      fontFamily: 'Segoe UI, sans-serif', fontSize: '18px', color: '#ffffff'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(9999);
+
+    this.input.keyboard.once('keydown-ENTER', () => this.scene.start('MenuScene'));
+    this.time.delayedCall(8000, () => this.scene.start('MenuScene'));
   }
 
   createBackgrounds(config) {
@@ -176,55 +244,70 @@ export class GameScene extends Phaser.Scene {
   }
 
   setupCollisions() {
-    this.physics.add.collider(this.player, this.platforms);
-    this.physics.add.collider(this.player, this.movingPlatformsGroup);
-    this.physics.add.collider(this.enemiesGroup, this.platforms);
+    // Remove any previously registered colliders (respawn safety: avoids duplicates)
+    this.clearCollisions();
+
+    this.addCollider(this.physics.add.collider(this.player, this.platforms));
+    this.addCollider(this.physics.add.collider(this.player, this.movingPlatformsGroup));
+    this.addCollider(this.physics.add.collider(this.enemiesGroup, this.platforms));
 
     // Special Platforms (bouncing, falling, breakable)
     if (this.specialPlatformsGroup) {
-      this.physics.add.collider(this.player, this.specialPlatformsGroup, (player, sp) => {
+      this.addCollider(this.physics.add.collider(this.player, this.specialPlatformsGroup, (player, sp) => {
         if (sp.onPlayerStep) sp.onPlayerStep(player);
-      });
+      }));
     }
 
     // Boss Collisions & Projectiles
     if (this.boss) {
-      this.physics.add.overlap(this.player, this.boss, () => {
+      this.addCollider(this.physics.add.overlap(this.player, this.boss, () => {
         this.handlePlayerBossCollision();
-      });
+      }));
 
-      this.physics.add.overlap(this.player, this.boss.fireballs, (player, fb) => {
+      this.addCollider(this.physics.add.overlap(this.player, this.boss.fireballs, (player, fb) => {
         fb.destroy();
         this.handlePlayerDamage(30);
-      });
+      }));
     }
 
-    this.physics.add.overlap(this.player, this.spikes, () => {
+    this.addCollider(this.physics.add.overlap(this.player, this.spikes, () => {
       this.handlePlayerDamage(35);
-    });
+    }));
 
     if (this.checkpointFlag) {
-      this.physics.add.overlap(this.player, this.checkpointFlag, () => {
+      this.addCollider(this.physics.add.overlap(this.player, this.checkpointFlag, () => {
         if (!this.checkpointReached) {
           this.checkpointReached = true;
           this.checkpointFlag.setFrame('flag_blue_a');
           audioManager.playSfx('sfx_magic');
           this.showPopupText(this.checkpointFlag.x, this.checkpointFlag.y - 40, 'CHECKPOINT!', '#48bb78');
         }
-      });
+      }));
     }
 
-    this.physics.add.overlap(this.player, this.exitFlag, () => {
+    this.addCollider(this.physics.add.overlap(this.player, this.exitFlag, () => {
       this.handleLevelComplete();
-    });
+    }));
 
-    this.physics.add.overlap(this.player, this.collectiblesGroup, (player, item) => {
+    this.addCollider(this.physics.add.overlap(this.player, this.collectiblesGroup, (player, item) => {
       this.handleCollect(item);
-    });
+    }));
 
-    this.physics.add.overlap(this.player, this.enemiesGroup, (player, enemy) => {
+    this.addCollider(this.physics.add.overlap(this.player, this.enemiesGroup, (player, enemy) => {
       this.handlePlayerEnemyCollision(enemy);
-    });
+    }));
+  }
+
+  addCollider(collider) {
+    if (!this.collisionObjects) this.collisionObjects = [];
+    this.collisionObjects.push(collider);
+    return collider;
+  }
+
+  clearCollisions() {
+    if (!this.collisionObjects) return;
+    this.collisionObjects.forEach(c => { if (c) c.enabled = false; });
+    this.collisionObjects = [];
   }
 
   setupCamera(config) {
@@ -250,16 +333,42 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time, delta) {
-    if (this.isLevelTransitioning) return;
+    if (this.isLevelTransitioning || !this.player || !this.enemiesGroup) return;
     this.player.update(this.cursors, this.keys, delta);
 
     this.enemiesGroup.getChildren().forEach(e => {
-      if (e.update) e.update();
+      if (e.update) e.update(time, delta);
     });
 
     if (this.boss && this.boss.update) {
-      this.boss.update(this.player);
+      this.boss.update(this.player, delta);
     }
+
+    // Carry player with moving platforms so they don't drift off when the platform moves down
+    this.movingPlatformsGroup.getChildren().forEach(mp => {
+      const dx = mp.x - (mp.prevX !== undefined ? mp.prevX : mp.x);
+      const dy = mp.y - (mp.prevY !== undefined ? mp.prevY : mp.y);
+      mp.prevX = mp.x;
+      mp.prevY = mp.y;
+      if (!dx && !dy) return;
+
+      const p = this.player;
+      if (p.isDead || !p.body) return;
+      const feetY = p.body.y + p.body.height;
+      const standing = Math.abs(feetY - mp.body.y) < 14 &&
+        p.x > mp.body.x - 12 && p.x < mp.body.x + mp.body.width + 12;
+      if (standing) {
+        p.x += dx;
+        p.y += dy;
+      }
+    });
+
+    // Despawn falling platforms that drop out of the level
+    this.specialPlatformsGroup.getChildren().forEach(sp => {
+      if (sp.platformType === 'falling' && sp.isTriggered && sp.y > this.levelConfig.levelHeight + 100) {
+        sp.destroy();
+      }
+    });
 
     if (this.player.y > this.levelConfig.levelHeight + 80 && !this.player.isDead) {
       this.handlePlayerDamage(100, true);
@@ -390,8 +499,9 @@ export class GameScene extends Phaser.Scene {
 
   respawnPlayer() {
     this.hp = 100;
-    const spawnX = this.checkpointReached ? this.levelConfig.checkpoint.x : this.levelConfig.spawn.x;
-    const spawnY = this.checkpointReached ? this.levelConfig.checkpoint.y : this.levelConfig.spawn.y;
+    const cp = this.checkpointReached ? this.levelConfig.checkpoint : null;
+    const spawnX = cp ? cp.x : this.levelConfig.spawn.x;
+    const spawnY = cp ? cp.y : this.levelConfig.spawn.y;
 
     this.player.destroy();
     this.player = new Player(this, spawnX, spawnY, this.levelConfig.playerColor);

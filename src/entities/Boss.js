@@ -57,10 +57,10 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
     this.hpBarFill.fillRoundedRect(-156, -10, 312 * ratio, 20, 4);
   }
 
-  update(player) {
+  update(player, delta = 16.6) {
     if (this.isDead || !player) return;
 
-    this.attackTimer += 16.6;
+    this.attackTimer += delta;
     const attackInterval = this.phase === 3 ? 1200 : (this.phase === 2 ? 1800 : 2500);
 
     if (this.attackTimer >= attackInterval) {
@@ -68,9 +68,11 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
       this.launchAttack(player);
     }
 
-    // Clean up fireballs that leave boundary
+    // Clean up fireballs that leave the level boundary
+    const levelW = this.scene.levelConfig?.levelWidth ?? 4500;
+    const levelH = this.scene.levelConfig?.levelHeight ?? 1000;
     this.fireballs.getChildren().forEach(fb => {
-      if (fb.x < 0 || fb.x > 4500 || fb.y > 1000) {
+      if (fb.x < 0 || fb.x > levelW || fb.y > levelH + 100) {
         fb.destroy();
       }
     });

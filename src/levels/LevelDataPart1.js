@@ -459,6 +459,12 @@ export const LEVEL_DEFINITIONS = {
       "duration": 2200
     },
     {
+      "x": 1780,
+      "y": 620,
+      "distance": 150,
+      "duration": 2400
+    },
+    {
       "x": 2800,
       "y": 550,
       "distance": 120,

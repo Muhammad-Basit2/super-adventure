@@ -58,23 +58,35 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       this.body.setMaxVelocity(180, 600);
     }
 
-    // Start playing walk animation using mapped key
-    this.play(`${this.animBase}_walk`, true);
+    // Reusable probe circle for edge detection (created once, not per frame)
+    if (type === 'flying' || type === 'flying_buzz' || type === 'boss_turret') {
+      // Flying/turret enemies play their own looping animation
+      if (type === 'flying') this.play('enemy_bee_fly', true);
+      else if (type === 'flying_buzz') this.play('enemy_fly_buzz', true);
+      else this.play(`${this.animBase}_attack`, true);
+    } else {
+      this.play(`${this.animBase}_walk`, true);
+      this.probe = this.scene.add.circle(0, 0, 12, 0xffffff, 0.01).setDepth(-100);
+      this.scene.physics.add.existing(this.probe);
+      this.probe.body.setAllowGravity(false);
+      this.probe.body.setCollideWorldBounds(false);
+    }
     this.updateFacing();
   }
 
-  update(time, delta) {
+  update(time = 0, delta = 16.6) {
     if (this.isDead) return;
 
-    // Hurt state timer - skip update during hurt frames
+    // Hurt state timer - skip movement during hurt frames, clear the red flash when it ends
     if (this.hurtTimer > 0) {
       this.hurtTimer -= delta;
+      if (this.hurtTimer <= 0) this.clearTint();
       return;
     }
 
     if (this.enemyType === 'flying' || this.enemyType === 'flying_buzz') {
-      this.flyTime += 0.05;
-      this.x += this.direction * (this.speed * 0.016);
+      this.flyTime += 0.05 * (delta / 16.6);
+      this.x += this.direction * (this.speed * 0.016 * (delta / 16.6));
       this.y = this.startY + Math.sin(this.flyTime) * 35;
 
       if (Math.abs(this.x - this.startX) > this.moveRange) {
@@ -100,11 +112,10 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       // Force walk animation each frame to prevent freezing
       this.play(`${this.animBase}_walk`, true);
 
-      // Edge detection using physics point query
+      // Edge detection using the reusable probe circle
       const aheadX = this.x + this.direction * 24;
-      const groundPoint = this.scene.add.circle(aheadX, this.y + 28, 4, 0xff0000, 0).setVisible(false);
-      const hasGround = this.scene.physics.overlap(groundPoint, this.scene.platforms, null, null, this);
-      groundPoint.destroy();
+      this.probe.setPosition(aheadX, this.y + 40);
+      const hasGround = this.scene.physics.overlap(this.probe, this.scene.platforms, null, null, this);
 
       const isBlocked = this.body.blocked.left || this.body.blocked.right;
 
@@ -131,6 +142,12 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       audioManager.playSfx('sfx_bump');
       this.clearTint();
       this.tint = 0xff4444;
+      const hurtAnim = `${this.animBase}_hurt`;
+      if (this.anims.get(hurtAnim)) {
+        this.play(hurtAnim);
+      } else if (this.enemyType === 'flying' || this.enemyType === 'flying_buzz') {
+        this.play('enemy_bee_idle');
+      }
       return false;
     }
   }
@@ -169,6 +186,11 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       ease: 'Back.easeIn',
       onComplete: () => this.destroy()
     });
+  }
+
+  destroy(fromScene) {
+    if (this.probe && this.probe.active) this.probe.destroy();
+    super.destroy(fromScene);
   }
 }
 

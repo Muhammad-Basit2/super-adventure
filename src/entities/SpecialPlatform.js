@@ -29,16 +29,18 @@ export class SpecialPlatform extends Phaser.Physics.Arcade.Sprite {
     if (this.isTriggered) return;
 
     if (this.platformType === 'bouncing') {
-      // Super bounce trampoline
-      player.setVelocityY(-760);
-      this.scene.sound.play('sfx_jump_high', { volume: 0.6 });
+      // Only bounce when the player is actually falling onto it (prevents re-trigger every frame while standing)
+      if (player.body.velocity.y > 150) {
+        player.setVelocityY(-760);
+        this.scene.sound.play('sfx_jump_high', { volume: 0.6 });
 
-      this.scene.tweens.add({
-        targets: this,
-        scaleY: 0.6,
-        duration: 80,
-        yoyo: true
-      });
+        this.scene.tweens.add({
+          targets: this,
+          scaleY: 0.6,
+          duration: 80,
+          yoyo: true
+        });
+      }
     } else if (this.platformType === 'falling') {
       this.isTriggered = true;
       // Shake warning, then drop
