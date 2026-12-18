@@ -43,41 +43,49 @@ const config = {
 
 // ---------------------------------------------------------------------------
 // Phaser compatibility guard
-// Phaser 3.88's DisplayList.shutdown() destroys every entry with `list[i].destroy()`
-// and crashes ("Cannot read properties of undefined (reading 'destroy')") when a
-// stale/undefined entry is present. The crash aborts the whole scene shutdown,
-// breaking the SceneManager and leaving a BLANK SCREEN on level restarts.
-// The patch below makes shutdown null-safe (and reports any corruption found).
-// It must run BEFORE the first scene boots.
+// Phaser 3.88's DisplayList.shutdown() destroys the list with a fixed-index
+// loop:  `for (var t = this.list, e = t.length; e--;) t[e].destroy(true)`.
+// When one object's destroy() re-entrantly removes OTHER objects from the same
+// display list (e.g. a custom entity destroying its own overlay/child that is
+// also in the list, or a Container destroying its children), the array splices
+// and the fixed counter desynchronizes, reading `t[e]` past the new end ->
+// "Cannot read properties of undefined (reading 'destroy')". That aborts the
+// whole scene shutdown, breaks the SceneManager, and produces a BLANK SCREEN on
+// level restarts (TRY AGAIN / NEXT LEVEL / editor test-play).
+//
+// The replacement below is re-entrant safe: it always destroys the CURRENT last
+// element and re-reads the length each pass, so any mid-loop splice simply
+// shortens the list and the next iteration targets the new tail. It must be
+// installed BEFORE the first scene boots (main.js, before `new Phaser.Game`).
 // ---------------------------------------------------------------------------
 function installPhaserNullSafetyPatches() {
   try {
     const DLProto = Phaser.GameObjects.DisplayList.prototype;
-    const origShutdown = DLProto.shutdown;
     DLProto.shutdown = function () {
       const list = this.list;
-      // 1) Scrub any falsy entries so the stock shutdown loop cannot read `undefined`
-      for (let i = 0; i < list.length; i++) {
-        if (!list[i]) {
+      while (list.length > 0) {
+        const i = list.length - 1;
+        const obj = list[i];
+        if (!obj || typeof obj.destroy !== 'function') {
+          // Stale/undefined slot: just drop it and keep going.
+          list.length = i;
+          continue;
+        }
+        try {
+          obj.destroy(true); // normally self-removes from the display list
+        } catch (err) {
+          // Object was already partially destroyed or its destroy side-effect
+          // touched something stale - ignore so the rest of the list still
+          // shuts down cleanly instead of freezing the scene manager.
+        }
+        // If the object did not remove itself (already detached), drop it now.
+        if (list[i] === obj) {
           list.splice(i, 1);
-          i--;
         }
       }
-      // 2) Run the stock shutdown; if it still fails, finish the cleanup ourselves
-      //    so the SceneManager can proceed (this is what prevents the blank screen)
       try {
-        return origShutdown.call(this);
-      } catch (err) {
-        console.log(`[PHASER-GUARD] shutdown recovery in scene "${this.scene ? this.scene.sys.settings.key : '?'}": ${err.message}`);
-        const cur = this.list;
-        for (let i = cur.length - 1; i >= 0; i--) {
-          if (cur[i] && cur[i].destroy) {
-            try { cur[i].destroy(true); } catch (e) { /* already half-destroyed */ }
-          }
-        }
-        cur.length = 0;
-        try { this.events.off(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this); } catch (e) {}
-      }
+        this.events.off(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
+      } catch (e) { /* scene may already be torn down */ }
     };
 
     // Group.clear() has the same unguarded pattern (gameObject.off / destroy on
@@ -88,7 +96,6 @@ function installPhaserNullSafetyPatches() {
       const children = this.children;
       for (let i = children.size - 1; i >= 0; i--) {
         if (!children.entries[i]) {
-          console.warn(`[PHASER-GUARD] removed corrupt group child at index ${i}`);
           children.entries.splice(i, 1);
           children.size = children.entries.length;
         }
