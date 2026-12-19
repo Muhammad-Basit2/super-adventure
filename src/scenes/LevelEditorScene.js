@@ -185,7 +185,8 @@ export class LevelEditorScene extends Phaser.Scene {
     this.currentLevelConfig.tilePrefix = keys.tilePrefix;
 
     // Rebuild backgrounds
-    this.bgGroup?.clear(true, true);
+    // NOTE: Phaser Container has no clear() method (that's a Group API) - use removeAll(true)
+    if (this.bgGroup) this.bgGroup.removeAll(true);
     const count = Math.ceil(this.levelWidth / 256) + 2;
     for (let i = 0; i < count; i++) {
       const bg = this.add.image(i * 256, this.levelHeight - 128, 'backgrounds', this.bgKey)
@@ -446,6 +447,7 @@ export class LevelEditorScene extends Phaser.Scene {
   }
 
   update() {
+    if (!this.keys) return; // create() failed before controls were set up - avoid throwing every frame
     const camSpeed = 16;
     if (this.keys.LEFT.isDown || this.keys.A.isDown) {
       this.cameras.main.scrollX = Math.max(0, this.cameras.main.scrollX - camSpeed);
@@ -753,7 +755,14 @@ export class LevelEditorScene extends Phaser.Scene {
     const titleInput = this.add.text(panelX + 12, cy, (this.currentLevelConfig.title || '').slice(0, 18), {
       fontFamily: 'Segoe UI, sans-serif', fontSize: '11px', color: fieldColor,
       backgroundColor: '#1e293b', padding: { x: 6, y: 3 }, wordWrap: { width: panelW - 70 }
-    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101).setInteractive({ useHandCursor: true });
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
+    // NOTE: a config-only setInteractive({ useHandCursor }) leaves hitAreaCallback undefined,
+    // which makes Phaser throw on every pointer check - always pass an explicit shape + callback.
+    titleInput.setInteractive({
+      useHandCursor: true,
+      hitArea: new Phaser.Geom.Rectangle(0, 0, titleInput.width, titleInput.height),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains
+    });
     titleInput.on('pointerdown', () => {
       const val = prompt('Enter level title:', this.currentLevelConfig.title || '');
       if (val !== null) {
@@ -772,7 +781,12 @@ export class LevelEditorScene extends Phaser.Scene {
     const themeLabel = this.add.text(panelX + 12, cy, (this.currentLevelConfig.theme || 'forest').toUpperCase(), {
       fontFamily: 'Segoe UI, sans-serif', fontSize: '11px', color: fieldColor,
       backgroundColor: '#1e293b', padding: { x: 6, y: 3 }
-    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101).setInteractive({ useHandCursor: true });
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
+    themeLabel.setInteractive({
+      useHandCursor: true,
+      hitArea: new Phaser.Geom.Rectangle(0, 0, themeLabel.width, themeLabel.height),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains
+    });
     let themeIdx = themes.indexOf(this.currentLevelConfig.theme || 'forest');
     themeLabel.on('pointerdown', () => {
       themeIdx = (themeIdx + 1) % themes.length;
@@ -792,7 +806,12 @@ export class LevelEditorScene extends Phaser.Scene {
     const playerColorLabel = this.add.text(panelX + 12, cy, (this.currentLevelConfig.playerColor || 'green').charAt(0).toUpperCase() + (this.currentLevelConfig.playerColor || 'green').slice(1), {
       fontFamily: 'Segoe UI, sans-serif', fontSize: '11px', color: fieldColor,
       backgroundColor: '#1e293b', padding: { x: 6, y: 3 }
-    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101).setInteractive({ useHandCursor: true });
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
+    playerColorLabel.setInteractive({
+      useHandCursor: true,
+      hitArea: new Phaser.Geom.Rectangle(0, 0, playerColorLabel.width, playerColorLabel.height),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains
+    });
     let colorIdx = colors.indexOf(this.currentLevelConfig.playerColor || 'green');
     playerColorLabel.on('pointerdown', () => {
       colorIdx = (colorIdx + 1) % colors.length;
@@ -808,16 +827,23 @@ export class LevelEditorScene extends Phaser.Scene {
     this.add.text(panelX + 12, cy, 'Boss Fight:', { fontFamily: 'Segoe UI, sans-serif', fontSize: '11px', color: labelColor })
       .setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
     const bossOn = !!(this.currentLevelConfig.hasBoss && this.currentLevelConfig.bossSpawn);
-    const bossToggleBg = this.add.graphics().setScrollFactor(0).setDepth(101);
+    // Toggle children use container-relative coordinates (container sits at the toggle origin),
+    // matching how toggleBoss() re-draws them.
+    const bossSwitch = this.add.container(panelX + 80, cy - 10).setScrollFactor(0).setDepth(103);
+    const bossToggleBg = this.add.graphics();
     bossToggleBg.fillStyle(bossOn ? 0x10b981 : 0x334155, 1);
-    bossToggleBg.fillRoundedRect(panelX + 80, cy - 10, 44, 22, 4);
-    const bossToggleKnob = this.add.circle(bossOn ? panelX + 111 : panelX + 89, cy, 9, 0xffffff).setScrollFactor(0).setDepth(102);
+    bossToggleBg.fillRoundedRect(0, 0, 44, 22, 4);
+    const bossToggleKnob = this.add.circle(bossOn ? 31 : 9, 11, 9, 0xffffff);
     const bossLabelEl = this.add.text(panelX + 134, cy, bossOn ? 'ON' : 'OFF', {
       fontFamily: 'Segoe UI, sans-serif', fontSize: '11px', fontStyle: 'bold',
       color: bossOn ? '#10b981' : '#94a3b8'
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
-    const bossSwitch = this.add.container(panelX + 80, cy).setScrollFactor(0).setDepth(103)
-      .add([bossToggleBg, bossToggleKnob]).setInteractive({ useHandCursor: true });
+    bossSwitch.add([bossToggleBg, bossToggleKnob]);
+    bossSwitch.setInteractive({
+      useHandCursor: true,
+      hitArea: new Phaser.Geom.Rectangle(0, 0, 44, 22),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains
+    });
     const toggleBoss = (on) => {
       bossToggleBg.clear();
       bossToggleBg.fillStyle(on ? 0x10b981 : 0x334155, 1);

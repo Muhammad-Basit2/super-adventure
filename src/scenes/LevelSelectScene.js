@@ -103,7 +103,12 @@ export class LevelSelectScene extends Phaser.Scene {
       fontSize: '20px',
       fontStyle: 'bold',
       color: '#e2e8f0'
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    }).setOrigin(0.5);
+    backBtn.setInteractive({
+      useHandCursor: true,
+      hitArea: new Phaser.Geom.Rectangle(0, 0, backBtn.width, backBtn.height),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains
+    });
 
     backBtn.on('pointerover', () => backBtn.setColor('#ffd166'));
     backBtn.on('pointerout', () => backBtn.setColor('#e2e8f0'));

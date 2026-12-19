@@ -58,7 +58,12 @@ export class HowToPlayScene extends Phaser.Scene {
       fontSize: '18px',
       fontStyle: 'bold',
       color: '#ffd166'
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    }).setOrigin(0.5);
+    closeBtn.setInteractive({
+      useHandCursor: true,
+      hitArea: new Phaser.Geom.Rectangle(0, 0, closeBtn.width, closeBtn.height),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains
+    });
 
     closeBtn.on('pointerover', () => closeBtn.setColor('#ffffff'));
     closeBtn.on('pointerout', () => closeBtn.setColor('#ffd166'));

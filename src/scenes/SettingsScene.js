@@ -92,7 +92,12 @@ export class SettingsScene extends Phaser.Scene {
       fontSize: '18px',
       fontStyle: 'bold',
       color: '#4fd1c5'
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    }).setOrigin(0.5);
+    closeBtn.setInteractive({
+      useHandCursor: true,
+      hitArea: new Phaser.Geom.Rectangle(0, 0, closeBtn.width, closeBtn.height),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains
+    });
 
     closeBtn.on('pointerover', () => closeBtn.setColor('#ffd166'));
     closeBtn.on('pointerout', () => closeBtn.setColor('#4fd1c5'));
@@ -123,7 +128,12 @@ export class SettingsScene extends Phaser.Scene {
     const track = this.add.rectangle(x, y + 8, width, 8, 0x4a5568);
     const fill = this.add.rectangle(left + (width * initialVal) / 2, y + 8, width * initialVal, 8, 0x319795);
     const thumb = this.add.circle(left + width * initialVal, y + 8, 10, 0xffffff)
-      .setInteractive({ useHandCursor: true, draggable: true });
+      .setInteractive({
+        useHandCursor: true,
+        draggable: true,
+        hitArea: new Phaser.Geom.Rectangle(0, 0, 20, 20),
+        hitAreaCallback: Phaser.Geom.Rectangle.Contains
+      });
 
     this.input.setDraggable(thumb);
 
@@ -149,7 +159,11 @@ export class SettingsScene extends Phaser.Scene {
     }).setOrigin(0, 0.5);
 
     const toggleBox = this.add.rectangle(x + 150, y, 50, 26, checked ? 0x319795 : 0x4a5568)
-      .setInteractive({ useHandCursor: true });
+      .setInteractive({
+        useHandCursor: true,
+        hitArea: new Phaser.Geom.Rectangle(0, 0, 50, 26),
+        hitAreaCallback: Phaser.Geom.Rectangle.Contains
+      });
     const toggleThumb = this.add.circle(checked ? x + 162 : x + 138, y, 10, 0xffffff);
 
     toggleBox.on('pointerdown', () => {
@@ -167,7 +181,12 @@ export class SettingsScene extends Phaser.Scene {
       fontSize: '15px',
       fontStyle: 'bold',
       color: color
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    }).setOrigin(0.5);
+    btn.setInteractive({
+      useHandCursor: true,
+      hitArea: new Phaser.Geom.Rectangle(0, 0, btn.width, btn.height),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains
+    });
 
     btn.on('pointerover', () => btn.setAlpha(0.7));
     btn.on('pointerout', () => btn.setAlpha(1));

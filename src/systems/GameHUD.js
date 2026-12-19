@@ -77,7 +77,12 @@ export class GameHUD {
       fontFamily: 'Segoe UI, sans-serif',
       fontSize: '22px',
       color: '#e2e8f0'
-    }).setOrigin(0.5, 0).setInteractive({ useHandCursor: true });
+    }).setOrigin(0.5, 0);
+    pauseBtn.setInteractive({
+      useHandCursor: true,
+      hitArea: new Phaser.Geom.Rectangle(0, 0, pauseBtn.width, pauseBtn.height),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains
+    });
 
     pauseBtn.on('pointerover', () => pauseBtn.setColor('#f6d365'));
     pauseBtn.on('pointerout', () => pauseBtn.setColor('#e2e8f0'));
