@@ -52,7 +52,7 @@ export const LEVEL_DEFINITIONS = {
     ],
     spikes: [
       { x: 690, y: 880 },
-      { x: 1490, y: 880 },
+      { x: 1650, y: 880 },
       { x: 2390, y: 880 },
       { x: 960, y: 752 },
       { x: 1820, y: 752 },

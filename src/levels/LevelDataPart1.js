@@ -174,11 +174,11 @@ export const LEVEL_DEFINITIONS = {
   ],
   "spikes": [
     {
-      "x": 550,
+      "x": 545,
       "y": 880
     },
     {
-      "x": 2150,
+      "x": 2390,
       "y": 880
     },
     {
@@ -480,11 +480,11 @@ export const LEVEL_DEFINITIONS = {
   ],
   "spikes": [
     {
-      "x": 500,
+      "x": 685,
       "y": 880
     },
     {
-      "x": 1550,
+      "x": 1620,
       "y": 880
     },
     {
@@ -492,7 +492,7 @@ export const LEVEL_DEFINITIONS = {
       "y": 752
     },
     {
-      "x": 3450,
+      "x": 3300,
       "y": 752
     }
   ],

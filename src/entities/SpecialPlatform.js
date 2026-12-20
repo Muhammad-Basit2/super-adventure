@@ -1,3 +1,5 @@
+import { audioManager } from '../systems/AudioManager.js';
+
 export class SpecialPlatform extends Phaser.Physics.Arcade.Sprite {
   constructor(scene, x, y, type = 'falling', frame = 'terrain_grass_horizontal_middle', config = {}) {
     super(scene, x, y, 'tiles', frame);
@@ -43,30 +45,60 @@ export class SpecialPlatform extends Phaser.Physics.Arcade.Sprite {
       }
     } else if (this.platformType === 'falling') {
       this.isTriggered = true;
-      // Shake warning, then drop
+      // Telegraph: audible warning + rapid shake + blink (scale wobble only,
+      // so the physics body never shifts and the player isn't bumped around).
+      audioManager.playSfx('sfx_bump', { volume: 0.8 });
       this.scene.tweens.add({
         targets: this,
-        x: this.x + 3,
-        duration: 50,
+        scaleX: 1.06,
+        scaleY: 0.94,
+        duration: 45,
         yoyo: true,
-        repeat: 8,
-        onComplete: () => {
-          this.body.setImmovable(false);
-          this.body.setAllowGravity(true);
-          this.body.setVelocityY(220);
-        }
+        repeat: 9
+      });
+      this.scene.tweens.add({
+        targets: this,
+        alpha: 0.45,
+        duration: 140,
+        yoyo: true,
+        repeat: 4
+      });
+      this.scene.time.delayedCall(720, () => {
+        if (!this.active || !this.body) return;
+        this.body.setImmovable(false);
+        this.body.setAllowGravity(true);
+        this.body.setVelocityY(220);
       });
     } else if (this.platformType === 'breakable') {
       this.isTriggered = true;
+      // Telegraph: crack flash + shake before it actually breaks
+      audioManager.playSfx('sfx_throw', { volume: 0.5 });
       this.scene.tweens.add({
         targets: this,
-        alpha: 0.4,
-        scale: 0.9,
-        duration: 350,
-        onComplete: () => {
-          this.scene.sound.play('sfx_bump', { volume: 0.5 });
-          this.destroy();
-        }
+        angle: 2,
+        duration: 50,
+        yoyo: true,
+        repeat: 7
+      });
+      this.scene.tweens.add({
+        targets: this,
+        alpha: 0.35,
+        scale: 0.92,
+        duration: 400,
+        ease: 'Linear',
+        yoyo: true
+      });
+      this.scene.time.delayedCall(420, () => {
+        if (!this.active) return;
+        audioManager.playSfx('sfx_bump', { volume: 0.5 });
+        this.scene.tweens.add({
+          targets: this,
+          alpha: 0,
+          scaleY: 0.2,
+          duration: 220,
+          ease: 'Quad.easeIn',
+          onComplete: () => this.destroy()
+        });
       });
     }
   }

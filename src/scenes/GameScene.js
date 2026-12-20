@@ -198,6 +198,64 @@ export class GameScene extends Phaser.Scene {
         spike.refreshBody();
       });
     }
+
+    this.verifyLevelLayout(config);
+  }
+
+  // Dev-time sanity check: flag spikes/collectibles placed at platform edges or
+  // clipped out of the world so bad layouts surface in the console, not in gameplay.
+  verifyLevelLayout(config) {
+    // Renderer may be sandboxed (no process global); only skip in a real production bundle
+    if (typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'production') return;
+    const issues = [];
+
+    const inWorld = (o) => o.x > 0 && o.x < config.levelWidth && o.y > 0 && o.y < config.levelHeight;
+
+    (config.spikes || []).forEach((sp, i) => {
+      if (!inWorld(sp)) {
+        issues.push(`spike[${i}] at (${sp.x},${sp.y}) is outside the world bounds`);
+        return;
+      }
+      // Spike body box (offset 8, size 48). Three cases:
+      //  a) fully inside a platform (>24px)  -> supported
+      //  b) crosses a platform edge (0-24px)  -> edge clip, flag it
+      //  c) in the open gap between platforms -> pit spike, allowed if >=8px clear of both edges
+      const spL = sp.x + 8, spR = sp.x + 56;
+      let supported = false, edgeClipped = false;
+      (config.platforms || []).forEach(pl => {
+        if (Math.abs(pl.y - sp.y) > 120) return;
+        const overlap = Math.max(0, Math.min(spR, pl.x + pl.w) - Math.max(spL, pl.x));
+        if (overlap > 24) supported = true;
+        else if (overlap > 0) edgeClipped = true;
+      });
+      if (!supported && !edgeClipped) {
+        // Open-gap pit spike: must keep >=8px from the nearest edge of both neighbouring platforms
+        let clear = true;
+        (config.platforms || []).forEach(pl => {
+          if (Math.abs(pl.y - sp.y) > 120) return;
+          if (spL >= pl.x + pl.w && spL - (pl.x + pl.w) < 8) clear = false;
+          if (spR <= pl.x && pl.x - spR < 8) clear = false;
+        });
+        if (!clear) issues.push(`spike at x=${sp.x} hugs a platform edge in the gap`);
+      }
+      if (edgeClipped) issues.push(`spike at x=${sp.x} overlaps a platform edge — shift it fully inside or into the gap`);
+    });
+
+    (config.collectibles || []).forEach((c, i) => {
+      if (!inWorld(c)) {
+        issues.push(`collectible[${i}] ${c.type} at (${c.x},${c.y}) is outside the world bounds`);
+        return;
+      }
+      // A collectible hugging a spike reads as a penalty for grabbing it
+      (config.spikes || []).forEach(sp => {
+        const dx = Math.abs(sp.x + 32 - c.x);
+        const dy = Math.abs(sp.y + 32 - c.y);
+        if (dx < 60 && dy < 120) issues.push(`${c.type} at (${c.x},${c.y}) is within danger range of spike x=${sp.x}`);
+      });
+    });
+
+    if (issues.length) console.warn(`[GameScene] Level ${this.levelNumber} layout issues:`, issues);
+    else console.info(`[GameScene] Level ${this.levelNumber} layout verified: spikes & collectibles clear of edges`);
   }
 
   createInteractiveObjects(config) {
@@ -365,8 +423,12 @@ export class GameScene extends Phaser.Scene {
 
     // Despawn falling platforms that drop out of the level
     this.specialPlatformsGroup.getChildren().forEach(sp => {
-      if (sp.platformType === 'falling' && sp.isTriggered && sp.y > this.levelConfig.levelHeight + 100) {
-        sp.destroy();
+      if (sp.platformType === 'falling' && sp.isTriggered) {
+        // Body position is authoritative once gravity takes over (sprite y can lag)
+        const py = sp.body ? sp.body.y : sp.y;
+        if (py > this.levelConfig.levelHeight + 100) {
+          sp.destroy();
+        }
       }
     });
 
@@ -424,8 +486,15 @@ export class GameScene extends Phaser.Scene {
     if (instantKill) {
       this.hp = 0;
     } else {
-      const damaged = this.player.takeDamage(amount);
-      if (!damaged) return;
+      const result = this.player.takeDamage(amount);
+      // 'absorbed' = shield consumed the hit (blue ring flash only) and
+      // false = blocked by i-frames: in both cases HP must NOT tick.
+      if (result !== true) {
+        if (result === 'absorbed') {
+          this.showPopupText(this.player.x, this.player.y - 60, 'SHIELD ABSORBED', '#4fc3f7');
+        }
+        return;
+      }
       this.hp -= amount;
     }
 

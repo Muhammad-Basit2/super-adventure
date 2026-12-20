@@ -197,13 +197,24 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.isDead || this.isInvulnerable) return false;
 
     if (this.powerups.shield > 0) {
+      // Shield state fully absorbs the hit: NO HP loss, NO i-frames, NO hurt flash.
+      // Only the blue ring reacts, so it never overlaps the damage feedback.
       this.powerups.shield = 0;
       this.shieldGfx.setVisible(false);
-      audioManager.playSfx('sfx_bump');
-      this.scene.cameras.main.shake(120, 0.01);
-      return false;
+      audioManager.playSfx('sfx_select');
+      this.scene.tweens.add({
+        targets: this.shieldGfx,
+        scaleX: 1.5,
+        scaleY: 1.5,
+        alpha: 0,
+        duration: 350,
+        ease: 'Quad.easeOut'
+      });
+      this.scene.cameras.main.shake(120, 0.008);
+      return 'absorbed';
     }
 
+    // Damage path: knockback + white hit-flash + i-frames.
     this.isInvulnerable = true;
     this.invulnerableTimer = 1500;
     audioManager.playSfx('sfx_hurt');
@@ -211,6 +222,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.setVelocityY(-300);
     this.setVelocityX(this.isFacingLeft ? 200 : -200);
     this.scene.cameras.main.shake(200, 0.015);
+
+    // White hit-flash: quick flash then settle to the blink pattern during i-frames
+    this.scene.tweens.add({
+      targets: this,
+      tint: 0xffffff,
+      duration: 90,
+      yoyo: true
+    });
     return true;
   }
 
@@ -220,6 +239,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     else if (type === 'jump') this.powerups.superJump = durationMs;
     else if (type === 'shield') {
       this.powerups.shield = durationMs;
+      // Reset any leftover pulse state from a consumed shield before re-showing
+      this.scene.tweens.killTweensOf(this.shieldGfx);
+      this.shieldGfx.setScale(1);
+      this.shieldGfx.setAlpha(1);
       this.shieldGfx.setVisible(true);
     }
   }
